@@ -66,9 +66,48 @@ def main():
 
     @web_app.get(f"/{uuid}", response_class=PlainTextResponse)
     async def sub():
+        import urllib.request
+        import urllib.parse
+
         start_supervisor()
         domain = os.environ["D"]
-        sub_url = f"vless://{uuid}@{domain}:443?encryption=none&security=tls&sni={domain}&fp=chrome&insecure=0&allowInsecure=0&type=ws&host={domain}&path=%2F%3Fed%3D2560#modal-de-argo"
-        return base64.b64encode(sub_url.encode("utf-8")).decode("utf-8")
+
+        # 保留原直连节点，防止外部列表拉取失败时订阅为空
+        nodes = [(domain, "443", "modal-de-argo")]
+
+        ip_list_url = "https://bestcf.tools12345.com/wetest/ipv4.txt"
+        try:
+            req = urllib.request.Request(ip_list_url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                lines = resp.read().decode("utf-8", errors="ignore").splitlines()
+
+            for idx, line in enumerate(lines, start=1):
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+
+                # 兼容 IP、IP:端口、IP#备注、IP:端口#备注 四种格式
+                if "#" in line:
+                    addr_part, remark = line.split("#", 1)
+                    name = f"modal-de-{remark.strip()}" if remark.strip() else f"modal-de-优选{idx}"
+                else:
+                    addr_part = line
+                    name = f"modal-de-优选{idx}"
+
+                if ":" in addr_part:
+                    ip, port = addr_part.rsplit(":", 1)
+                else:
+                    ip, port = addr_part, "443"
+
+                nodes.append((ip.strip(), port.strip(), name))
+        except Exception:
+            # 拉取超时或失败时自动回退，仅返回基础直连节点
+            pass
+
+        sub_urls = [
+            f"vless://{uuid}@{addr}:{port}?encryption=none&security=tls&sni={domain}&fp=chrome&insecure=0&allowInsecure=0&type=ws&host={domain}&path=%2F%3Fed%3D2560#{urllib.parse.quote(name)}"
+            for addr, port, name in nodes
+        ]
+        return base64.b64encode("\n".join(sub_urls).encode("utf-8")).decode("utf-8")
 
     return web_app
